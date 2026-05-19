@@ -1,98 +1,92 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+// App.js
+import { useState, useEffect } from "react";
+import {
+  View, Text, TextInput, Button,
+  FlatList, Image, StyleSheet, Alert
+} from "react-native";
+import * as ImagePicker from "expo-image-picker";
+import { db } from "../../DB/firebaseConfig";
+import { collection, addDoc, getDocs, orderBy, query } from "firebase/firestore";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+export default function App() {
+  const [nota, setNota] = useState("");         // texto que escribe el usuario
+  const [foto, setFoto] = useState(null);       // URI de la foto tomada
+  const [entradas, setEntradas] = useState([]); // lista guardada en Firebase
 
-export default function HomeScreen() {
+  useEffect(() => {
+    cargarEntradas();
+  }, []);
+
+  async function cargarEntradas() {
+    const q = query(collection(db, "entradas"), orderBy("fecha", "desc"));
+    const snapshot = await getDocs(q);
+    const lista = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    setEntradas(lista);
+  }
+
+  async function abrirCamara() {
+    const permiso = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permiso.granted) {
+      Alert.alert("Necesitamos permiso para usar la cámara");
+      return;
+    }
+    const resultado = await ImagePicker.launchCameraAsync({ base64: true });
+    if (!resultado.canceled) {
+      setFoto(resultado.assets[0]); 
+    }
+  }
+
+  async function guardar() {
+    if (!nota || !foto) {
+      Alert.alert("Escribe una nota y toma una foto primero");
+      return;
+    }
+    await addDoc(collection(db, "entradas"), {
+      nota: nota,
+      foto: foto.uri,       
+      fecha: new Date()
+    });
+    setNota("");             
+    setFoto(null);          
+    cargarEntradas();        
+  }
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+    <View style={estilos.contenedor}>
+      <Text style={estilos.titulo}>Mi Diario de Fotos</Text>
+      <Button title="Tomar foto" onPress={abrirCamara} />
+      {foto && (
+        <Image source={{ uri: foto.uri }} style={estilos.preview} />
+      )}
+      <TextInput
+        style={estilos.input}
+        placeholder="Escribe una nota..."
+        value={nota}
+        onChangeText={setNota}
+      />
+      <Button title="Guardar entrada" onPress={guardar} color="green" />
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+      <Text style={estilos.subtitulo}>Entradas guardadas:</Text>
+      <FlatList
+        data={entradas}
+        keyExtractor={item => item.id}
+        renderItem={({ item }) => (
+          <View style={estilos.tarjeta}>
+            <Image source={{ uri: item.foto }} style={estilos.imagenLista} />
+            <Text>{item.nota}</Text>
+          </View>
+        )}
+      />
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
-  },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
-  },
+const estilos = StyleSheet.create({
+  contenedor: { flex: 1, padding: 20, paddingTop: 60, backgroundColor: "#fff" },
+  titulo: { fontSize: 22, fontWeight: "bold", marginBottom: 16 },
+  subtitulo: { fontSize: 16, fontWeight: "bold", marginTop: 20, marginBottom: 8 },
+  input: { borderWidth: 1, borderColor: "#ccc", borderRadius: 8, padding: 10, marginVertical: 10 },
+  preview: { width: "100%", height: 200, borderRadius: 8, marginVertical: 10 },
+  tarjeta: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 12, padding: 8, borderWidth: 1, borderColor: "#eee", borderRadius: 8 },
+  imagenLista: { width: 60, height: 60, borderRadius: 6 },
 });
